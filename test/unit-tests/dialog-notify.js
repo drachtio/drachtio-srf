@@ -19,7 +19,11 @@ function buildSubscribeDialog() {
     method: 'SUBSCRIBE',
     uri: 'sip:notifier@127.0.0.1',
     ...header({contact: '<sip:local@127.0.0.1>', event: 'presence'}),
-    getParsedHeader: (h) => 'from' === h ? {params: {tag: 'local-tag'}} : {uri: SUBSCRIBER}
+    getParsedHeader: (h) => {
+      if ('from' === h) return {params: {tag: 'local-tag'}};
+      if ('Contact' === h) return [{uri: 'sip:local@127.0.0.1'}];
+      return {uri: SUBSCRIBER};
+    }
   };
   const res = {
     agent: {},
