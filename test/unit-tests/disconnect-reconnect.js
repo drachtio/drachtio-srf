@@ -67,4 +67,23 @@ describe('disconnect during reconnect', function() {
     await delay(100);
     assert.strictEqual(connections, 1);
   });
+
+  it('closes a socket that is still connecting', async function() {
+    const held = net.createServer((socket) => socket.resume());
+    held.listen(0, '127.0.0.1');
+    await once(held, 'listening');
+    const accepted = once(held, 'connection');
+
+    const srf = new Srf();
+    srf.on('error', assert.fail);
+    srf.connect({host: '127.0.0.1', port: held.address().port});
+    wp = srf.app.client.wp;
+    srf.disconnect();
+
+    const [socket] = await accepted;
+    await once(socket, 'close');
+    await new Promise((resolve) => held.close(resolve));
+    assert.strictEqual(wp.socket.destroyed, true);
+    assert.strictEqual(wp.reconnectVars.retryTimer, null);
+  });
 });
