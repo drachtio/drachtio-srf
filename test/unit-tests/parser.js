@@ -144,6 +144,37 @@ describe('Parser', function () {
     uri.user.should.eql('116751');
     uri.scheme.should.eql('sip');
   });
+  it('should parse a sip uri with an upper-case scheme (RFC 3261 19.1.4)', function () {
+    var uri = parseUri('SIP:alice@atlanta.com:5060;transport=TCP');
+    uri.scheme.should.eql('sip');
+    uri.user.should.eql('alice');
+    uri.host.should.eql('atlanta.com');
+    uri.port.should.eql(5060);
+    uri.params.should.eql({transport: 'TCP'});
+    parser.stringifyUri(uri).should.eql('sip:alice@atlanta.com:5060;transport=TCP');
+  });
+  it('should parse a sips uri with a mixed-case scheme', function () {
+    var uri = parseUri('Sips:bob@biloxi.com');
+    uri.scheme.should.eql('sips');
+    uri.user.should.eql('bob');
+    uri.host.should.eql('biloxi.com');
+  });
+  it('should parse a tel uri with an upper-case scheme', function () {
+    var uri = parseUri('TEL:+15551234567;phone-context=example.com');
+    uri.scheme.should.eql('tel');
+    uri.number.should.eql('+15551234567');
+    uri.context.should.eql('example.com');
+  });
+  it('should parse the uri of a From header with an upper-case scheme', function () {
+    var msg = new SipMessage();
+    msg.set('From', '"Alice" <SIP:alice@atlanta.com>;tag=1928301774');
+    var from = msg.getParsedHeader('from');
+    from.uri.should.eql('SIP:alice@atlanta.com');
+    var uri = Srf.parseUri(from.uri);
+    uri.user.should.eql('alice');
+    uri.host.should.eql('atlanta.com');
+    from.params.tag.should.eql('1928301774');
+  });
   it('should parse a multi-part header', function () {
     var msg = new SipMessage(examples('siprec'));
     msg.payload.length.should.eql(2);
