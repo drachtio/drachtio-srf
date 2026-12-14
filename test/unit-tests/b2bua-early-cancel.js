@@ -81,3 +81,109 @@ describe('createB2BUA CANCEL on the A leg', function() {
     err.status.should.equal(487);
   });
 });
+
+/* B answers the first INVITE with a 302 that createUAC follows. Cancel the A leg at the given point
+   and report which B-leg requests were canceled and the responses sent on the A leg. */
+async function cancelALegOnRedirect({cancelAt}) {
+  const srf = new Srf();
+  const req = buildReq();
+  const sent = [];
+  const res = {
+    finalResponseSent: false,
+    send(status) {
+      sent.push(status);
+      if (status >= 200) this.finalResponseSent = true;
+    }
+  };
+
+  const canceled = [];
+  const respond = (uacReq, status, headers = {}) => uacReq.emit('response', {
+    status,
+    reason: '',
+    has: (h) => h in headers,
+    get: (h) => headers[h],
+    getParsedHeader: (h) => (h === 'Contact' ? [{uri: headers.Contact}] : undefined)
+  }, () => {});
+
+  srf._app.request = (opts, cb) => {
+    const uacReq = Object.assign(new Emitter(), {
+      uri: opts.uri,
+      cancel: () => {
+        canceled.push(opts.uri);
+        // the first INVITE is answered with a 302 anyway, which crosses any CANCEL for it
+        if (opts.uri !== 'sip:b@example.com') setImmediate(() => respond(uacReq, 487));
+      }
+    });
+    cb(null, uacReq);
+    if (opts.uri === 'sip:b@example.com') {
+      if (cancelAt === 'before-redirect') req.emit('cancel', buildCancel());
+      setImmediate(() => {
+        respond(uacReq, 302, {Contact: 'sip:b@redirect.example.com'});
+        if (cancelAt === 'redirect') req.emit('cancel', buildCancel());
+      });
+    }
+    else {
+      if (cancelAt === 'redirected-invite-sent') req.emit('cancel', buildCancel());
+      // if nobody cancels it, the redirected B leg answers
+      setImmediate(() => setImmediate(() => {
+        if (!canceled.includes(opts.uri)) respond(uacReq, 480);
+      }));
+    }
+  };
+
+  const err = await srf.createB2BUA(req, res, 'sip:b@example.com', {followRedirects: true})
+    .then(() => null, (e) => e);
+  return {canceled, sent, err, updateListeners: req.listenerCount('update')};
+}
+
+describe('createB2BUA CANCEL on the A leg while following a redirect', function() {
+  it('cancels the redirected INVITE when the CANCEL arrives between the 3xx and the new INVITE', async function() {
+    const {canceled, sent, err} = await cancelALegOnRedirect({cancelAt: 'redirect'});
+
+    canceled.should.eql(['sip:b@redirect.example.com']);
+    sent.should.eql([487]);
+    err.status.should.equal(487);
+  });
+
+  it('cancels only the redirected INVITE when the CANCEL arrives after it has been sent', async function() {
+    const {canceled, sent, err, updateListeners} = await cancelALegOnRedirect({cancelAt: 'redirected-invite-sent'});
+
+    canceled.should.eql(['sip:b@redirect.example.com']);
+    sent.should.eql([487]);
+    err.status.should.equal(487);
+    updateListeners.should.equal(1);
+  });
+
+  it('cancels the redirected INVITE too when the 3xx crosses the CANCEL', async function() {
+    const {canceled, sent, err} = await cancelALegOnRedirect({cancelAt: 'before-redirect'});
+
+    canceled.should.eql(['sip:b@example.com', 'sip:b@redirect.example.com']);
+    sent.should.eql([487]);
+    err.status.should.equal(487);
+  });
+
+  it('still answers a later CANCEL with 487 when the 3xx is not followed', async function() {
+    const srf = new Srf();
+    const req = buildReq();
+    const sent = [];
+    const res = {
+      finalResponseSent: false,
+      send(status) {
+        sent.push(status);
+        if (status >= 200) this.finalResponseSent = true;
+      }
+    };
+    srf._app.request = (opts, cb) => {
+      const uacReq = Object.assign(new Emitter(), {uri: opts.uri, cancel: () => {}});
+      cb(null, uacReq);
+      // a 302 without a Contact is a final failure for createUAC
+      setImmediate(() => uacReq.emit('response', {status: 302, reason: '', has: () => false}, () => {}));
+    };
+
+    const err = await srf.createB2BUA(req, res, 'sip:b@example.com', {followRedirects: true, passFailure: false})
+      .then(() => null, (e) => e);
+    err.status.should.equal(302);
+    req.emit('cancel', buildCancel());
+    sent.should.eql([487]);
+  });
+});
