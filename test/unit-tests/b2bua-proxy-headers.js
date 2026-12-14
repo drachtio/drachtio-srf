@@ -2,13 +2,14 @@ require('assert');
 require('mocha');
 require('should');
 
+const Emitter = require('events');
 const Srf = require('../../lib/srf');
 const SipError = require('../../lib/sip_error');
 
 /* Minimal A-leg INVITE: only the properties createB2BUA reads before it
-   reaches createUAC. */
+   reaches createUAC, on an emitter so it can listen for a CANCEL. */
 function buildReq() {
-  return {
+  return Object.assign(new Emitter(), {
     method: 'INVITE',
     body: 'v=0',
     headers: {},
@@ -17,7 +18,7 @@ function buildReq() {
     calledNumber: '+15552222',
     get: () => undefined,
     getHeaderName: (h) => h
-  };
+  });
 }
 
 /* The B-leg failure response whose headers get copied back onto the A leg. */
