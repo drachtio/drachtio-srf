@@ -492,3 +492,29 @@ test('UAC', (t) => {
     });
 
 });
+
+/* its own test: a failure in the chain above would be swallowed by the catch in the digest case */
+test('UAC callingNumber with user parameters', async(t) => {
+  t.timeoutAfter(20000);
+  const srf = new Srf();
+  await connect(srf);
+  try {
+    let from, contact;
+    const uac = await srf.createUAC('sip:sipp-uas', {
+      method: 'INVITE',
+      callingNumber: '+15551234567;verstat=No-TN-Validation'
+    }, {
+      cbRequest: (err, req) => {
+        if (err) return;
+        from = req.get('From');
+        contact = req.get('Contact');
+      }
+    });
+    t.match(from, /^<sip:\+15551234567;verstat=No-TN-Validation@/, 'From keeps the parameters inside the uri');
+    t.match(contact, /^<sip:\+15551234567;verstat=No-TN-Validation@/, 'Contact keeps the parameters inside the uri');
+    await uac.destroy();
+  } catch (err) {
+    t.error(err, 'createUAC should accept a callingNumber with user parameters');
+  }
+  srf.disconnect();
+});
